@@ -8,5 +8,5 @@ public record TrendResponse(
         String symbol,
         @JsonProperty("start_date") Instant startDate,
         @JsonProperty("end_date") Instant endDate,
-        String trend
+        TrendDirection trend
 ) {}

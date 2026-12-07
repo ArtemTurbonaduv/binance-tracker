@@ -1,54 +1,66 @@
 package org.example.binancetracker.scheduler;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.example.binancetracker.client.BinanceClient;
 import org.example.binancetracker.client.dto.BinanceAvgPriceResponse;
+import org.example.binancetracker.config.BinanceProperties;
 import org.example.binancetracker.entity.CryptoPrice;
+import org.example.binancetracker.exception.BinanceApiException;
+import org.example.binancetracker.exception.BinanceRateLimitException;
+import org.example.binancetracker.mapper.PriceMapper;
 import org.example.binancetracker.repository.CryptoPriceRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicReference;
 
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class BinancePricePoller {
-
-    private static final Logger log = LoggerFactory.getLogger(BinancePricePoller.class);
 
     private final BinanceClient binanceClient;
     private final CryptoPriceRepository repository;
-    private final String defaultSymbol;
+    private final PriceMapper priceMapper;
+    private final BinanceProperties binanceProperties;
 
-    public BinancePricePoller(
-            BinanceClient binanceClient,
-            CryptoPriceRepository repository,
-            @Value("${binance.default-symbol:BNBUSDT}") String defaultSymbol) {
-        this.binanceClient = binanceClient;
-        this.repository = repository;
-        this.defaultSymbol = defaultSymbol;
-    }
+    private final AtomicReference<Instant> cooldownUntil = new AtomicReference<>(Instant.MIN);
 
     @Scheduled(fixedDelayString = "${binance.poll.interval:PT30S}")
     public void pollPrice() {
+        Instant now = Instant.now();
+        Instant activeCooldown = cooldownUntil.get();
+        if (now.isBefore(activeCooldown)) {
+            log.warn("Skipping Binance poll due to active rate-limit cooldown until {}", activeCooldown);
+            return;
+        }
+
+        String defaultSymbol = binanceProperties.getDefaultSymbol();
         try {
             log.debug("Polling Binance for symbol: {}", defaultSymbol);
             BinanceAvgPriceResponse response = binanceClient.fetchAvgPrice(defaultSymbol);
 
             if (response != null && response.price() != null) {
-                CryptoPrice priceEntity = CryptoPrice.builder()
-                        .symbol(defaultSymbol)
-                        .price(response.price())
-                        .fetchedAt(Instant.now())
-                        .build();
-
+                CryptoPrice priceEntity = priceMapper.toEntity(response, defaultSymbol, Instant.now());
                 repository.save(priceEntity);
-                log.info("Saved price {} for symbol {} at {}", priceEntity.getPrice(), defaultSymbol, priceEntity.getFetchedAt());
+                log.info("Saved price {} for symbol {} at {}",
+                        priceEntity.getPrice(), defaultSymbol, priceEntity.getFetchedAt());
+            } else {
+                log.warn("Received empty price response from Binance for symbol {}", defaultSymbol);
             }
+        } catch (BinanceRateLimitException ex) {
+            var retryAfter = ex.getRetryAfter() != null
+                    ? ex.getRetryAfter()
+                    : binanceProperties.getApi().getDefaultRetryAfter();
+            Instant until = Instant.now().plus(retryAfter);
+            cooldownUntil.set(until);
+            log.warn("Binance rate limit hit (HTTP {}). Pausing polling until {}", ex.getStatusCode(), until);
+        } catch (BinanceApiException ex) {
+            log.error("Binance API error while polling {}: {}", defaultSymbol, ex.getMessage());
         } catch (Exception ex) {
-            // Предотвращает падение шедуллера при сетевых ошибках, Rate Limit или сбое десериализации
-            log.error("Failed to poll Binance price for {}: {}", defaultSymbol, ex.getMessage());
+            log.error("Unexpected error while polling Binance price for {}: {}", defaultSymbol, ex.getMessage(), ex);
         }
     }
 }

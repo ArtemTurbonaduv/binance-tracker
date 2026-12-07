@@ -1,19 +1,22 @@
 package org.example.binancetracker.service;
 
+import org.example.binancetracker.config.BinanceProperties;
 import org.example.binancetracker.dto.AveragePriceResponse;
 import org.example.binancetracker.dto.PageResponse;
 import org.example.binancetracker.dto.PriceDto;
+import org.example.binancetracker.dto.TrendDirection;
 import org.example.binancetracker.dto.TrendResponse;
 import org.example.binancetracker.entity.CryptoPrice;
 import org.example.binancetracker.exception.InvalidDateRangeException;
 import org.example.binancetracker.exception.ResourceNotFoundException;
+import org.example.binancetracker.mapper.PriceMapper;
 import org.example.binancetracker.repository.CryptoPriceRepository;
 import org.example.binancetracker.service.impl.PriceServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
@@ -35,12 +38,19 @@ class PriceServiceImplTest {
     @Mock
     private CryptoPriceRepository repository;
 
-    @InjectMocks
     private PriceServiceImpl priceService;
 
     private final String symbol = "BNBUSDT";
     private final Instant now = Instant.parse("2026-11-03T10:00:00Z");
     private final Instant hourAgo = now.minusSeconds(3600);
+
+    @BeforeEach
+    void setUp() {
+        PriceMapper priceMapper = Mappers.getMapper(PriceMapper.class);
+        BinanceProperties binanceProperties = new BinanceProperties();
+        binanceProperties.setDefaultSymbol(symbol);
+        priceService = new PriceServiceImpl(repository, priceMapper, binanceProperties);
+    }
 
     @Test
     @DisplayName("getLatestPrice возвращает последнюю цену")
@@ -60,6 +70,24 @@ class PriceServiceImplTest {
         assertThat(result).isNotNull();
         assertThat(result.symbol()).isEqualTo(symbol);
         assertThat(result.price()).isEqualByComparingTo("700.50000000");
+    }
+
+    @Test
+    @DisplayName("getLatestPrice использует defaultSymbol из настроек при пустом символе")
+    void getLatestPrice_UsesConfiguredDefaultSymbol() {
+        CryptoPrice entity = CryptoPrice.builder()
+                .id(1L)
+                .symbol(symbol)
+                .price(new BigDecimal("700.50000000"))
+                .fetchedAt(now)
+                .build();
+
+        when(repository.findFirstBySymbolOrderByFetchedAtDesc(symbol))
+                .thenReturn(Optional.of(entity));
+
+        PriceDto result = priceService.getLatestPrice("  ");
+
+        assertThat(result.symbol()).isEqualTo(symbol);
     }
 
     @Test
@@ -115,7 +143,7 @@ class PriceServiceImplTest {
     @DisplayName("calculateTrend определяет UPWARD тренд")
     void calculateTrend_Upward() {
         CryptoPrice start = CryptoPrice.builder().price(new BigDecimal("100.00")).build();
-        CryptoPrice end = CryptoPrice.builder().price(new BigDecimal("105.00")).build(); // +5%
+        CryptoPrice end = CryptoPrice.builder().price(new BigDecimal("105.00")).build();
 
         when(repository.findFirstBySymbolAndFetchedAtBetweenOrderByFetchedAtAsc(symbol, hourAgo, now))
                 .thenReturn(Optional.of(start));
@@ -124,14 +152,14 @@ class PriceServiceImplTest {
 
         TrendResponse trend = priceService.calculateTrend(symbol, hourAgo, now);
 
-        assertThat(trend.trend()).isEqualTo("UPWARD");
+        assertThat(trend.trend()).isEqualTo(TrendDirection.UPWARD);
     }
 
     @Test
     @DisplayName("calculateTrend определяет DOWNWARD тренд")
     void calculateTrend_Downward() {
         CryptoPrice start = CryptoPrice.builder().price(new BigDecimal("100.00")).build();
-        CryptoPrice end = CryptoPrice.builder().price(new BigDecimal("95.00")).build(); // -5%
+        CryptoPrice end = CryptoPrice.builder().price(new BigDecimal("95.00")).build();
 
         when(repository.findFirstBySymbolAndFetchedAtBetweenOrderByFetchedAtAsc(symbol, hourAgo, now))
                 .thenReturn(Optional.of(start));
@@ -140,14 +168,14 @@ class PriceServiceImplTest {
 
         TrendResponse trend = priceService.calculateTrend(symbol, hourAgo, now);
 
-        assertThat(trend.trend()).isEqualTo("DOWNWARD");
+        assertThat(trend.trend()).isEqualTo(TrendDirection.DOWNWARD);
     }
 
     @Test
     @DisplayName("calculateTrend определяет FLAT тренд при изменении менее 0.1%")
     void calculateTrend_Flat() {
         CryptoPrice start = CryptoPrice.builder().price(new BigDecimal("100.000")).build();
-        CryptoPrice end = CryptoPrice.builder().price(new BigDecimal("100.050")).build(); // +0.05% (< 0.1%)
+        CryptoPrice end = CryptoPrice.builder().price(new BigDecimal("100.050")).build();
 
         when(repository.findFirstBySymbolAndFetchedAtBetweenOrderByFetchedAtAsc(symbol, hourAgo, now))
                 .thenReturn(Optional.of(start));
@@ -156,6 +184,6 @@ class PriceServiceImplTest {
 
         TrendResponse trend = priceService.calculateTrend(symbol, hourAgo, now);
 
-        assertThat(trend.trend()).isEqualTo("FLAT");
+        assertThat(trend.trend()).isEqualTo(TrendDirection.FLAT);
     }
 }

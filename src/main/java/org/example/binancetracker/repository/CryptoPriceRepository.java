@@ -18,8 +18,11 @@ public interface CryptoPriceRepository extends JpaRepository<CryptoPrice, Long> 
     // 1. Поиск последней сохраненной записи
     Optional<CryptoPrice> findFirstBySymbolOrderByFetchedAtDesc(String symbol);
 
-    // 2. Расчет средней цены за период [from, to] в базе данных
-    @Query("SELECT AVG(p.price) FROM CryptoPrice p WHERE p.symbol = :symbol AND p.fetchedAt >= :from AND p.fetchedAt <= :to")
+    // 2. Расчет средней цены за период [from, to] в базе данных (нативный запрос для сохранения точности BigDecimal)
+    @Query(
+            value = "SELECT AVG(price) FROM crypto_prices WHERE symbol = :symbol AND fetched_at >= :from AND fetched_at <= :to",
+            nativeQuery = true
+    )
     Optional<BigDecimal> findAveragePrice(
             @Param("symbol") String symbol,
             @Param("from") Instant from,

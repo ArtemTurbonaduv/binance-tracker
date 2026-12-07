@@ -20,6 +20,7 @@ binance:
     base-url: ${BINANCE_API_BASE_URL:https://data-api.binance.vision}
     connect-timeout-ms: 3000
     read-timeout-ms: 5000
+    default-retry-after: ${BINANCE_API_DEFAULT_RETRY_AFTER:PT60S}
   default-symbol: "BNBUSDT"
   poll:
     interval: ${BINANCE_POLL_INTERVAL:PT30S}

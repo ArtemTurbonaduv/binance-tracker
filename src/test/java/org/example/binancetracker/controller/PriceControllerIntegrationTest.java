@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import org.example.binancetracker.dto.AveragePriceResponse;
 import org.example.binancetracker.dto.PageResponse;
 import org.example.binancetracker.dto.PriceDto;
+import org.example.binancetracker.dto.TrendDirection;
 import org.example.binancetracker.dto.TrendResponse;
 import org.example.binancetracker.service.PriceService;
 import org.junit.jupiter.api.AfterAll;
@@ -81,7 +82,7 @@ class PriceControllerIntegrationTest {
     void getTrend_Success() throws Exception {
         Instant from = Instant.parse("2026-11-03T09:00:00Z");
         Instant to = Instant.parse("2026-11-03T10:00:00Z");
-        TrendResponse trend = new TrendResponse("BNBUSDT", from, to, "UPWARD");
+        TrendResponse trend = new TrendResponse("BNBUSDT", from, to, TrendDirection.UPWARD);
 
         when(priceService.calculateTrend("BNBUSDT", from, to)).thenReturn(trend);
 
